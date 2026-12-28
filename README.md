@@ -241,26 +241,20 @@ Enter your API key via the **"API Key"** modal (persisted securely in local `loc
 
 ### 3. Environment Variables (`.env`)
 
-For production self-hosting, create `.env` from `.env.example`:
+For self-hosting on Vercel, set server-only environment variable (do **NOT** use the `VITE_` prefix — Vite embeds `VITE_*` keys straight into the public browser bundle!):
 
 ```env
-# Primary Google Gemini API Key
-VITE_GEMINI_API_KEY="AIzaSy..."
-
-# Multi-Key Pool for automatic quota failover (comma-separated)
-# 3 keys yield 4,500 free requests per day
-VITE_GEMINI_KEY_POOL="AIzaSyKey1...,AIzaSyKey2...,AIzaSyKey3..."
+# Server-side Gemini API Key (injected safely inside api/proxy.ts, never sent to the browser)
+GEMINI_API_KEY="AQ.Ab8... or AIzaSy..."
 ```
 
 ---
 
-### 4. 1-Click Vercel Deployment
+### 4. Vercel Deployment (Free GitHub Auto-Deploy)
 
-```bash
-npm install -g vercel
-vercel --prod
-```
-Add `VITE_GEMINI_API_KEY` and `VITE_GEMINI_KEY_POOL` under **Settings ➔ Environment Variables** in your Vercel project dashboard.
+Connect your repository in **Vercel Dashboard ➔ Project Settings ➔ Git** (free on Hobby plan for personal repos). Every `git push origin main` automatically builds and deploys the site.
+
+Add **`GEMINI_API_KEY`** (no `VITE_` prefix, type **Sensitive**) under **Settings ➔ Environment Variables** so `api/proxy.ts` injects it server-side without ever exposing it to the browser.
 
 ---
 
@@ -279,6 +273,7 @@ If you are an autonomous AI agent maintaining this codebase, you MUST adhere to 
 2. **TABOO ON LITE MODELS:** Never reintroduce `lite` or `8b` models into `PRODUCTION_MODELS`. They induce early completion bias.
 3. **TABOO ON REMOVING TIMESTAMPS FROM PROMPTS:** In `presets.ts`, the mandate for `### [HH:MM:SS]` must always remain in the AI prompt. For Clean Book mode, timestamps are stripped client-side via `cleanTimestamps()`.
 4. **TABOO ON UNCONDITIONAL `throw err`:** Never break out of the model cascade loop upon non-429 errors. Errors 404, 429, 503 must cascade gracefully to the next model tier.
+5. **TABOO ON `VITE_*` FOR API KEYS:** Never expose Gemini keys via `VITE_GEMINI_API_KEY` or `VITE_GEMINI_KEY_POOL`. Keys must live strictly server-side as `GEMINI_API_KEY` (`sensitive`) inside Vercel Edge Runtime (`api/proxy.ts`).
 
 ---
 
@@ -292,7 +287,7 @@ Below is the definitive catalog of the 9 foundational evolutions, breakthroughs,
 | **1** | **Long-Form Audio Ingestion** | Slicing audio via `ffmpeg` into 10–15 min chunks (Whisper-style) ➔ splits verses in half, isolates context, and collapses middle segments into empty summaries. | **100% Monolithic 1-Pass Standard:** Ingesting up to 2 GB / 9.5 hrs of continuous audio in a single call via Google Resumable File API into Gemini's 1M-token context window. |
 | **2** | **Mid-Stream Truncation Prevention** | Deploying "fast and cheap" lightweight models (`flash-lite`, `8b`) ➔ premature stoppage at 12–15 min with false-positive `finishReason: STOP`. | **Lite-Model Prohibition + Max Output Tokens:** Strict programmatic exclusion `!name.includes('lite')` combined with hardcoded `maxOutputTokens: 65536`. |
 | **3** | **Attention Railing** | Unanchored prompt directives ("transcribe all speech") ➔ autoregressive decoder loses temporal continuity across long pauses, skipping entire sections. | **Chrono-Anchors (`### [HH:MM:SS]`):** Mandatory 2–3 minute temporal headers in system prompts act as guide rails for model attention (stripped client-side for book mode). |
-| **4** | **API Fault Tolerance & High Availability** | Hardcoding a single static model identifier (`gemini-1.5-flash`) ➔ catastrophic outage on deprecation (404) or rate-limit exhaustion (429). | **3-Tier Cascade + Key Pool Rotation:** Dynamic model probing via `GET /v1beta/models`, fallback across Tier 1–3, and seamless client-side rotation across `VITE_GEMINI_KEY_POOL`. |
+| **4** | **API Fault Tolerance & High Availability** | Hardcoding a single static model identifier (`gemini-1.5-flash`) ➔ catastrophic outage on deprecation (404) or rate-limit exhaustion (429). | **3-Tier Cascade + Server-Side Proxy:** Dynamic model probing via `GET /v1beta/models`, fallback across Tier 1–3, and server-side key injection via `api/proxy.ts` (zero client-side key exposure). |
 | **5** | **Safety & Recitation Bypass** | Default cloud safety thresholds ➔ generation aborted with `finishReason: RECITATION` when reciting canonical verses (*Bhagavad-gītā*). | **`SACRED_TEXT_SAFETY_SETTINGS` Array:** Explicit enforcement of `threshold: BLOCK_NONE` for classical philosophical and theological recitations. |
 | **6** | **Scriptural Verbatim Canon** | Autoregressive Completion Bias: hearing a 3-word scriptural hook, the LLM hallucinates unrecited lines from its training corpus. | **1:1 Scriptural Verbatim:** Transcribing only spoken words, validating canonical IAST diacritics against Vedabase.io, and suppressing repeated bibliographic citations during word breakdowns. |
 | **7** | **Bilingual Lecture Processing** | Ingesting lecturer and live interpreter into a single unstructured stream ➔ linguistic contamination and garbled syntax. | **Dual Pipeline Architecture:** 1) Interpreter Filtering (seamlessly fusing fragmented English speech); 2) `bilingual_split` with dynamic language auto-tagging (`[Lecturer (EN)]` / `[Interpreter (IT)]`). |
