@@ -56,7 +56,8 @@ export async function discoverAvailableModels(apiKey: string): Promise<string[]>
   }
 
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`);
+    const rawModelsUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`;
+    const res = await fetch(buildApiUrl(rawModelsUrl));
     if (!res.ok) {
       console.warn(`Dynamic model check returned HTTP ${res.status}, using curated default cascade.`);
       return PRODUCTION_MODELS;
@@ -125,36 +126,51 @@ export const SACRED_TEXT_SAFETY_SETTINGS = [
   { category: 'HARM_CATEGORY_CIVIC_INTEGRITY', threshold: 'BLOCK_NONE' }
 ];
 
-// Multi-Key Pool for automatic failover (securely loaded from environment variables)
-export const DEFAULT_KEY_POOL: string[] = (() => {
-  const poolStr = import.meta.env.VITE_GEMINI_KEY_POOL;
-  if (poolStr && typeof poolStr === 'string') {
-    const keys = poolStr.split(',').map((k: string) => k.trim()).filter(Boolean);
-    if (keys.length > 0) return keys;
+// Sentinel used when Gemini API key is stored safely server-side in Vercel (never exposed in browser JS)
+export const SERVER_KEY_SENTINEL = '__SERVER__';
+
+export async function checkServerKeyAvailable(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/proxy?health=1', { cache: 'no-store' });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data && data.serverKeyConfigured);
+  } catch {
+    return false;
   }
-  const singleKey = import.meta.env.VITE_GEMINI_API_KEY;
-  if (singleKey && typeof singleKey === 'string' && singleKey.trim()) {
-    return [singleKey.trim()];
-  }
-  return [];
-})();
+}
+
+// No client-side VITE_ keys are embedded in the public browser bundle
+export const DEFAULT_KEY_POOL: string[] = [];
 
 let currentKeyIndex = 0;
 
 export function getActiveDefaultKey(): string {
-  return DEFAULT_KEY_POOL[currentKeyIndex % DEFAULT_KEY_POOL.length];
+  return '';
 }
 
 export function rotateToNextDefaultKey(): string {
-  currentKeyIndex = (currentKeyIndex + 1) % DEFAULT_KEY_POOL.length;
-  console.log(`Rotated to default key index: ${currentKeyIndex + 1}/${DEFAULT_KEY_POOL.length}`);
-  return getActiveDefaultKey();
+  return '';
 }
 
 /**
- * Direct Google Gemini Cloud API URL builder (No proxy, direct to Google Cloud)
+ * Routes server-key requests through /api/proxy (so the secret key never leaves Vercel server runtime).
+ * Custom user-supplied keys talk directly to Google Gemini Cloud API.
  */
 export function buildApiUrl(targetUrl: string, _useProxy: boolean = false): string {
+  if (targetUrl.includes(`key=${SERVER_KEY_SENTINEL}`)) {
+    try {
+      const u = new URL(targetUrl);
+      u.searchParams.delete('key');
+      return `/api/proxy?serverKey=1&url=${encodeURIComponent(u.toString())}`;
+    } catch {
+      const cleaned = targetUrl
+        .replace(`?key=${SERVER_KEY_SENTINEL}&`, '?')
+        .replace(`&key=${SERVER_KEY_SENTINEL}`, '')
+        .replace(`?key=${SERVER_KEY_SENTINEL}`, '');
+      return `/api/proxy?serverKey=1&url=${encodeURIComponent(cleaned)}`;
+    }
+  }
   return targetUrl;
 }
 
@@ -168,8 +184,8 @@ export async function uploadAudioToGemini(
 ): Promise<UploadedFileInfo> {
   const mimeType = file.type || (file.name.endsWith('.m4a') ? 'audio/m4a' : 'audio/mp3');
 
-  // Step 1: Initiate Resumable Upload session directly on Google Cloud
-  const initUrl = `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${apiKey}`;
+  // Step 1: Initiate Resumable Upload session (via server proxy when using server-side key)
+  const initUrl = buildApiUrl(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${apiKey}`);
   const metadata = JSON.stringify({
     file: {
       display_name: file.name

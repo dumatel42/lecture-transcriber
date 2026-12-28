@@ -15,7 +15,8 @@ import {
   translateTranscriptToRussian,
   formatTranscriptSparkStyle,
   cleanupGoogleFile,
-  getActiveDefaultKey
+  checkServerKeyAvailable,
+  SERVER_KEY_SENTINEL
 } from './services/gemini';
 import { Language, translations } from './i18n/translations';
 import mammoth from 'mammoth';
@@ -51,7 +52,12 @@ export const App: React.FC = () => {
     return localStorage.getItem('lectorclean_custom_api_key') || '';
   });
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
-  const activeKey = customKey || getActiveDefaultKey();
+  const [hasServerKey, setHasServerKey] = useState(false);
+  const activeKey = customKey || (hasServerKey ? SERVER_KEY_SENTINEL : '');
+
+  useEffect(() => {
+    checkServerKeyAvailable().then(setHasServerKey);
+  }, []);
 
   // Input Source: 'audio' vs 'text'
   const [inputSourceMode, setInputSourceMode] = useState<InputSourceMode>('audio');
@@ -638,7 +644,7 @@ export const App: React.FC = () => {
         onClose={() => setIsKeyModalOpen(false)}
         customKey={customKey}
         onSaveCustomKey={handleSaveCustomKey}
-        hasDefaultKey={true}
+        hasDefaultKey={hasServerKey}
         lang={lang}
       />
     </div>
